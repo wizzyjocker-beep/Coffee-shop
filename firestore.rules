@@ -1,0 +1,448 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Pillar 4.1: Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Global Helpers
+    // ---------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'wizzyjocker@gmail.com' ||
+        (exists(/databases/$(database)/documents/roles/$(request.auth.uid)) &&
+         get(/databases/$(database)/documents/roles/$(request.auth.uid)).data.role == 'admin')
+      );
+    }
+
+    function isStaff() {
+      return isAdmin() || (
+        isVerified() &&
+        exists(/databases/$(database)/documents/roles/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/roles/$(request.auth.uid)).data.role == 'barista'
+      );
+    }
+
+    // ---------------------------------------------------------
+    // Validation Blueprints (Anti-Update-Gap)
+    // ---------------------------------------------------------
+    function isValidMemberCard(data) {
+      return data.keys().hasAll([
+        'userId', 'displayName', 'memberCode', 'stamps', 'points',
+        'lifetimeStamps', 'lifetimePoints', 'rewardsClaimed', 'tier',
+        'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'userId', 'displayName', 'memberCode', 'stamps', 'points',
+        'lifetimeStamps', 'lifetimePoints', 'rewardsClaimed', 'tier',
+        'createdAt', 'updatedAt'
+      ])
+      && data.userId is string && data.userId.size() <= 128 && data.userId.matches('^[a-zA-Z0-9_\\-]+$')
+      && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+      && data.memberCode is string && data.memberCode.size() >= 4 && data.memberCode.size() <= 12 && data.memberCode.matches('^[A-Z0-9]+$')
+      && data.stamps is int && data.stamps >= 0 && data.stamps <= 100
+      && data.points is int && data.points >= 0 && data.points <= 1000000
+      && data.lifetimeStamps is int && data.lifetimeStamps >= 0 && data.lifetimeStamps <= 1000000
+      && data.lifetimePoints is int && data.lifetimePoints >= 0 && data.lifetimePoints <= 10000000
+      && data.rewardsClaimed is int && data.rewardsClaimed >= 0 && data.rewardsClaimed <= 100000
+      && data.tier in ['Classique', 'Habitué', 'Réserve']
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidPrivateProfile(data) {
+      return data.keys().hasAll(['userId', 'email', 'createdAt', 'updatedAt'])
+      && data.keys().hasOnly(['userId', 'email', 'phone', 'createdAt', 'updatedAt'])
+      && data.userId is string && data.userId.size() <= 128 && data.userId.matches('^[a-zA-Z0-9_\\-]+$')
+      && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+      && (!('phone' in data) || (data.phone is string && data.phone.size() <= 32))
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidMemberCode(data) {
+      return data.keys().hasAll(['userId', 'createdAt'])
+      && data.keys().hasOnly(['userId', 'createdAt'])
+      && data.userId is string && data.userId.size() <= 128 && data.userId.matches('^[a-zA-Z0-9_\\-]+$')
+      && data.createdAt is timestamp;
+    }
+
+    function isValidRole(data) {
+      return data.keys().hasAll(['userId', 'role', 'displayName', 'assignedBy', 'assignedAt'])
+      && data.keys().hasOnly(['userId', 'role', 'displayName', 'assignedBy', 'assignedAt'])
+      && data.userId is string && data.userId.size() <= 128 && data.userId.matches('^[a-zA-Z0-9_\\-]+$')
+      && data.role in ['barista', 'admin']
+      && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+      && data.assignedBy is string && data.assignedBy.size() <= 128
+      && data.assignedAt is timestamp;
+    }
+
+    function isValidReward(data) {
+      return data.keys().hasAll([
+        'title', 'description', 'pointsCost', 'category',
+        'active', 'sortOrder', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'title', 'description', 'pointsCost', 'category',
+        'imageUrl', 'active', 'sortOrder', 'createdAt', 'updatedAt'
+      ])
+      && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
+      && data.description is string && data.description.size() >= 1 && data.description.size() <= 240
+      && data.pointsCost is int && data.pointsCost >= 10 && data.pointsCost <= 50000
+      && data.category in ['Boisson', 'Pâtisserie', 'Grains', 'Avantage']
+      && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 300))
+      && data.active is bool
+      && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 1000
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidRedemption(data) {
+      return data.keys().hasAll([
+        'userId', 'memberCode', 'displayName', 'rewardId', 'rewardTitle',
+        'pointsCost', 'voucherCode', 'status', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'userId', 'memberCode', 'displayName', 'rewardId', 'rewardTitle',
+        'pointsCost', 'voucherCode', 'status', 'redeemedBy', 'redeemedByName',
+        'createdAt', 'updatedAt'
+      ])
+      && data.userId is string && data.userId.size() <= 128 && data.userId.matches('^[a-zA-Z0-9_\\-]+$')
+      && data.memberCode is string && data.memberCode.size() >= 4 && data.memberCode.size() <= 12 && data.memberCode.matches('^[A-Z0-9]+$')
+      && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+      && data.rewardId is string && data.rewardId.size() <= 128 && data.rewardId.matches('^[a-zA-Z0-9_\\-]+$')
+      && data.rewardTitle is string && data.rewardTitle.size() >= 1 && data.rewardTitle.size() <= 80
+      && data.pointsCost is int && data.pointsCost >= 10 && data.pointsCost <= 50000
+      && data.voucherCode is string && data.voucherCode.size() >= 4 && data.voucherCode.size() <= 16 && data.voucherCode.matches('^[A-Z0-9\\-]+$')
+      && data.status in ['pending', 'redeemed', 'cancelled']
+      && (!('redeemedBy' in data) || (data.redeemedBy is string && data.redeemedBy.size() <= 128))
+      && (!('redeemedByName' in data) || (data.redeemedByName is string && data.redeemedByName.size() <= 80))
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidTransaction(data) {
+      return data.keys().hasAll([
+        'userId', 'memberCode', 'displayName', 'type',
+        'stampsDelta', 'pointsDelta', 'note', 'createdAt'
+      ])
+      && data.keys().hasOnly([
+        'userId', 'memberCode', 'displayName', 'type',
+        'stampsDelta', 'pointsDelta', 'note', 'staffId', 'staffName', 'createdAt'
+      ])
+      && data.userId is string && data.userId.size() <= 128 && data.userId.matches('^[a-zA-Z0-9_\\-]+$')
+      && data.memberCode is string && data.memberCode.size() >= 4 && data.memberCode.size() <= 12 && data.memberCode.matches('^[A-Z0-9]+$')
+      && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+      && data.type in [
+        'welcome_bonus', 'stamp_earned', 'free_drink_redeemed',
+        'points_earned', 'reward_claimed', 'voucher_redeemed', 'voucher_cancelled'
+      ]
+      && data.stampsDelta is int && data.stampsDelta >= -100 && data.stampsDelta <= 100
+      && data.pointsDelta is int && data.pointsDelta >= -50000 && data.pointsDelta <= 50000
+      && data.note is string && data.note.size() <= 160
+      && (!('staffId' in data) || (data.staffId is string && data.staffId.size() <= 128))
+      && (!('staffName' in data) || (data.staffName is string && data.staffName.size() <= 80))
+      && data.createdAt is timestamp;
+    }
+
+    function isValidShopConfig(data) {
+      return data.keys().hasAll([
+        'shopName', 'city', 'stampsTarget', 'pointsPerStamp',
+        'welcomeBonusPoints', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'shopName', 'city', 'address', 'stampsTarget', 'pointsPerStamp',
+        'welcomeBonusPoints', 'updatedAt'
+      ])
+      && data.shopName is string && data.shopName.size() >= 1 && data.shopName.size() <= 60
+      && data.city is string && data.city.size() >= 1 && data.city.size() <= 60
+      && (!('address' in data) || (data.address is string && data.address.size() <= 140))
+      && data.stampsTarget is int && data.stampsTarget >= 3 && data.stampsTarget <= 20
+      && data.pointsPerStamp is int && data.pointsPerStamp >= 5 && data.pointsPerStamp <= 500
+      && data.welcomeBonusPoints is int && data.welcomeBonusPoints >= 0 && data.welcomeBonusPoints <= 500
+      && data.updatedAt is timestamp;
+    }
+
+    // ---------------------------------------------------------
+    // Member Cards (non-PII loyalty balances)
+    // ---------------------------------------------------------
+    match /memberCards/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isStaff());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isStaff());
+
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isValidMemberCard(incoming())
+        && incoming().userId == request.auth.uid
+        && userId == request.auth.uid
+        && incoming().stamps == 0
+        && incoming().lifetimeStamps == 0
+        && incoming().rewardsClaimed == 0
+        && incoming().tier == 'Classique'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (exists(/databases/$(database)/documents/shopConfig/main)
+            && incoming().points == get(/databases/$(database)/documents/shopConfig/main).data.welcomeBonusPoints
+            && incoming().lifetimePoints == incoming().points)
+          ||
+          (!exists(/databases/$(database)/documents/shopConfig/main)
+            && incoming().points == 50
+            && incoming().lifetimePoints == 50)
+        )
+        && existsAfter(/databases/$(database)/documents/memberCodes/$(incoming().memberCode));
+
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isValidMemberCard(incoming())
+        && incoming().userId == existing().userId
+        && incoming().memberCode == existing().memberCode
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Admin full override on mutable fields
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'stamps', 'points', 'lifetimeStamps', 'lifetimePoints',
+            'rewardsClaimed', 'tier', 'updatedAt'
+          ]))
+          // Action 2: Owner updates display name
+          || (request.auth.uid == userId
+              && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']))
+          // Action 3: Owner claims a reward (points decrease only, rewardsClaimed increments by 1)
+          || (request.auth.uid == userId
+              && incoming().diff(existing()).affectedKeys().hasOnly(['points', 'rewardsClaimed', 'updatedAt'])
+              && incoming().points < existing().points
+              && incoming().rewardsClaimed == existing().rewardsClaimed + 1)
+          // Action 4: Barista/Staff stamps card, adds points, or resets card for free coffee
+          || (isStaff()
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'stamps', 'points', 'lifetimeStamps', 'lifetimePoints',
+                'rewardsClaimed', 'tier', 'updatedAt'
+              ]))
+        );
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // ---------------------------------------------------------
+    // Private User Profiles (PII Isolation)
+    // ---------------------------------------------------------
+    match /users/{userId}/private/{docId} {
+      allow get: if isSignedIn() && isValidId(userId) && docId == 'profile' && (request.auth.uid == userId || isAdmin());
+      allow list: if false;
+
+      allow create: if isVerified()
+        && isValidId(userId)
+        && docId == 'profile'
+        && isValidPrivateProfile(incoming())
+        && incoming().userId == userId
+        && (request.auth.uid == userId || isAdmin())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(userId)
+        && docId == 'profile'
+        && isValidPrivateProfile(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (request.auth.uid == userId || isAdmin())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'phone', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidId(userId) && docId == 'profile';
+    }
+
+    // ---------------------------------------------------------
+    // Member Code Lookup Index
+    // ---------------------------------------------------------
+    match /memberCodes/{code} {
+      allow get: if isSignedIn() && isValidId(code);
+      allow list: if false;
+
+      allow create: if isVerified()
+        && isValidId(code)
+        && code.matches('^[A-Z0-9]+$')
+        && isValidMemberCode(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(code);
+    }
+
+    // ---------------------------------------------------------
+    // Staff Roles (Admin Only Writes)
+    // ---------------------------------------------------------
+    match /roles/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isAdmin()
+        && isValidId(userId)
+        && isValidRole(incoming())
+        && incoming().userId == userId
+        && incoming().assignedBy == request.auth.uid
+        && incoming().assignedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(userId)
+        && isValidRole(incoming())
+        && incoming().userId == existing().userId
+        && incoming().assignedBy == request.auth.uid
+        && incoming().assignedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'displayName', 'assignedBy', 'assignedAt']);
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // ---------------------------------------------------------
+    // Rewards Catalog
+    // ---------------------------------------------------------
+    match /rewards/{rewardId} {
+      allow get: if isValidId(rewardId) && (resource.data.active == true || isStaff());
+      allow list: if resource.data.active == true || isStaff();
+
+      allow create: if isAdmin()
+        && isValidId(rewardId)
+        && isValidReward(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(rewardId)
+        && isValidReward(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'description', 'pointsCost', 'category',
+          'imageUrl', 'active', 'sortOrder', 'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(rewardId);
+    }
+
+    // ---------------------------------------------------------
+    // Redemptions / Vouchers (Atomic balance verification)
+    // ---------------------------------------------------------
+    match /redemptions/{redemptionId} {
+      allow get: if isSignedIn() && isValidId(redemptionId) && (resource.data.userId == request.auth.uid || isStaff());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isStaff());
+
+      allow create: if isVerified()
+        && isValidId(redemptionId)
+        && isValidRedemption(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/rewards/$(incoming().rewardId))
+        && get(/databases/$(database)/documents/rewards/$(incoming().rewardId)).data.active == true
+        && incoming().pointsCost == get(/databases/$(database)/documents/rewards/$(incoming().rewardId)).data.pointsCost
+        && getAfter(/databases/$(database)/documents/memberCards/$(request.auth.uid)).data.points
+           == get(/databases/$(database)/documents/memberCards/$(request.auth.uid)).data.points - incoming().pointsCost;
+
+      allow update: if isVerified()
+        && isValidId(redemptionId)
+        && isValidRedemption(incoming())
+        && incoming().userId == existing().userId
+        && incoming().memberCode == existing().memberCode
+        && incoming().rewardId == existing().rewardId
+        && incoming().pointsCost == existing().pointsCost
+        && incoming().voucherCode == existing().voucherCode
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (isStaff()
+              && existing().status == 'pending'
+              && incoming().status == 'redeemed'
+              && incoming().redeemedBy == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'redeemedBy', 'redeemedByName', 'updatedAt']))
+          || (isStaff()
+              && existing().status == 'pending'
+              && incoming().status == 'cancelled'
+              && incoming().redeemedBy == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'redeemedBy', 'redeemedByName', 'updatedAt'])
+              && getAfter(/databases/$(database)/documents/memberCards/$(existing().userId)).data.points
+                 == get(/databases/$(database)/documents/memberCards/$(existing().userId)).data.points + existing().pointsCost)
+        );
+
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Append-Only Transactions Ledger
+    // ---------------------------------------------------------
+    match /transactions/{txId} {
+      allow get: if isSignedIn() && isValidId(txId) && (resource.data.userId == request.auth.uid || isStaff());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isStaff());
+
+      allow create: if isVerified()
+        && isValidId(txId)
+        && isValidTransaction(incoming())
+        && incoming().createdAt == request.time
+        && (
+          (incoming().type == 'welcome_bonus'
+            && incoming().userId == request.auth.uid
+            && !exists(/databases/$(database)/documents/memberCards/$(request.auth.uid)))
+          || (incoming().type == 'reward_claimed'
+            && incoming().userId == request.auth.uid
+            && incoming().pointsDelta < 0)
+          || isStaff()
+        );
+
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Shop Configuration
+    // ---------------------------------------------------------
+    match /shopConfig/{configId} {
+      allow get: if isValidId(configId) && configId == 'main';
+      allow list: if false;
+
+      allow create: if isAdmin()
+        && isValidId(configId)
+        && configId == 'main'
+        && isValidShopConfig(incoming())
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(configId)
+        && configId == 'main'
+        && isValidShopConfig(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'shopName', 'city', 'address', 'stampsTarget',
+          'pointsPerStamp', 'welcomeBonusPoints', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+  }
+}

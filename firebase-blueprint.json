@@ -1,0 +1,410 @@
+{
+  "entities": {
+    "MemberCard": {
+      "title": "MemberCard",
+      "description": "Publicly non-PII loyalty card storing a customer's stamps, points, tier, and unique member code.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the card owner."
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Customer display name."
+        },
+        "memberCode": {
+          "type": "string",
+          "maxLength": 12,
+          "pattern": "^[A-Z0-9]+$",
+          "description": "Short unique code encoded in the QR code for barista lookup."
+        },
+        "stamps": {
+          "type": "integer",
+          "description": "Current stamps on the active loyalty card."
+        },
+        "points": {
+          "type": "integer",
+          "description": "Current redeemable loyalty points balance."
+        },
+        "lifetimeStamps": {
+          "type": "integer",
+          "description": "Total cumulative stamps earned."
+        },
+        "lifetimePoints": {
+          "type": "integer",
+          "description": "Total cumulative points earned."
+        },
+        "rewardsClaimed": {
+          "type": "integer",
+          "description": "Total count of claimed rewards."
+        },
+        "tier": {
+          "type": "string",
+          "enum": ["Classique", "Habitué", "Réserve"],
+          "description": "Current membership tier derived from lifetime points."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of card creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "memberCode",
+        "stamps",
+        "points",
+        "lifetimeStamps",
+        "lifetimePoints",
+        "rewardsClaimed",
+        "tier",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PrivateProfile": {
+      "title": "PrivateProfile",
+      "description": "Isolated PII document storing customer email and optional phone number.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "email", "createdAt", "updatedAt"]
+    },
+    "MemberCodeIndex": {
+      "title": "MemberCodeIndex",
+      "description": "Lookup index mapping a short member code to its owner UID.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "createdAt"]
+    },
+    "RoleAssignment": {
+      "title": "RoleAssignment",
+      "description": "Staff RBAC assignment managed strictly by administrators.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["barista", "admin"]
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "assignedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "assignedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "role", "displayName", "assignedBy", "assignedAt"]
+    },
+    "Reward": {
+      "title": "Reward",
+      "description": "Redeemable coffee shop reward item.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "pointsCost": {
+          "type": "integer"
+        },
+        "category": {
+          "type": "string",
+          "enum": ["Boisson", "Pâtisserie", "Grains", "Avantage"]
+        },
+        "imageUrl": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "sortOrder": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "title",
+        "description",
+        "pointsCost",
+        "category",
+        "active",
+        "sortOrder",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Redemption": {
+      "title": "Redemption",
+      "description": "Claimed reward voucher presented at the counter.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "memberCode": {
+          "type": "string",
+          "maxLength": 12,
+          "pattern": "^[A-Z0-9]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "rewardId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "rewardTitle": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "pointsCost": {
+          "type": "integer"
+        },
+        "voucherCode": {
+          "type": "string",
+          "maxLength": 16,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "redeemed", "cancelled"]
+        },
+        "redeemedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "redeemedByName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "memberCode",
+        "displayName",
+        "rewardId",
+        "rewardTitle",
+        "pointsCost",
+        "voucherCode",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Immutable append-only ledger entry for stamps, points, and rewards.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "memberCode": {
+          "type": "string",
+          "maxLength": 12,
+          "pattern": "^[A-Z0-9]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "welcome_bonus",
+            "stamp_earned",
+            "free_drink_redeemed",
+            "points_earned",
+            "reward_claimed",
+            "voucher_redeemed",
+            "voucher_cancelled"
+          ]
+        },
+        "stampsDelta": {
+          "type": "integer"
+        },
+        "pointsDelta": {
+          "type": "integer"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "staffId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "staffName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "memberCode",
+        "displayName",
+        "type",
+        "stampsDelta",
+        "pointsDelta",
+        "note",
+        "createdAt"
+      ]
+    },
+    "ShopConfig": {
+      "title": "ShopConfig",
+      "description": "Coffee shop loyalty rules and display settings.",
+      "type": "object",
+      "properties": {
+        "shopName": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "city": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "address": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "stampsTarget": {
+          "type": "integer"
+        },
+        "pointsPerStamp": {
+          "type": "integer"
+        },
+        "welcomeBonusPoints": {
+          "type": "integer"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "shopName",
+        "city",
+        "stampsTarget",
+        "pointsPerStamp",
+        "welcomeBonusPoints",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/memberCards/{userId}": {
+      "schema": { "$ref": "#/entities/MemberCard" },
+      "description": "Customer loyalty cards keyed by Firebase Auth UID."
+    },
+    "/users/{userId}/private/profile": {
+      "schema": { "$ref": "#/entities/PrivateProfile" },
+      "description": "Isolated PII profile for each member."
+    },
+    "/memberCodes/{code}": {
+      "schema": { "$ref": "#/entities/MemberCodeIndex" },
+      "description": "Short member code lookup table for barista scanning."
+    },
+    "/roles/{userId}": {
+      "schema": { "$ref": "#/entities/RoleAssignment" },
+      "description": "Assigned barista and admin staff roles."
+    },
+    "/rewards/{rewardId}": {
+      "schema": { "$ref": "#/entities/Reward" },
+      "description": "Catalog of redeemable loyalty rewards."
+    },
+    "/redemptions/{redemptionId}": {
+      "schema": { "$ref": "#/entities/Redemption" },
+      "description": "Reward vouchers issued to customers."
+    },
+    "/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "Append-only ledger of all loyalty events."
+    },
+    "/shopConfig/main": {
+      "schema": { "$ref": "#/entities/ShopConfig" },
+      "description": "Global coffee shop loyalty program configuration."
+    }
+  }
+}

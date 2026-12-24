@@ -1,0 +1,6 @@
+{
+  "name": "Kawa Club",
+  "description": "Système de fidélité pour coffee shop avec carte à tampons digitale, QR code, catalogue de récompenses, comptoir barista et tableau de bord administrateur.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
